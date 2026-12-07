@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <OutputType>WinExe</OutputType><UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../RentMTB.Shared/RentMTB.Shared.csproj" /></ItemGroup>
+  <ItemGroup><PackageReference Include="MySqlConnector" Version="3.0.0" /></ItemGroup>
+</Project>

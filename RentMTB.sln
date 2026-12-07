@@ -1,0 +1,28 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RentMTB.Client", "RentMTB.Client\RentMTB.Client.csproj", "{DC0470B7-8391-4CB2-9886-F2AD7ADA495B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RentMTB.Server", "RentMTB.Server\RentMTB.Server.csproj", "{F97317A4-4D9E-4BCF-A54D-88885B6B96D2}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RentMTB.Shared", "RentMTB.Shared\RentMTB.Shared.csproj", "{B2A69F59-6E4A-4DF1-B8D3-ECBA233E4BAA}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{DC0470B7-8391-4CB2-9886-F2AD7ADA495B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DC0470B7-8391-4CB2-9886-F2AD7ADA495B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DC0470B7-8391-4CB2-9886-F2AD7ADA495B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DC0470B7-8391-4CB2-9886-F2AD7ADA495B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F97317A4-4D9E-4BCF-A54D-88885B6B96D2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F97317A4-4D9E-4BCF-A54D-88885B6B96D2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F97317A4-4D9E-4BCF-A54D-88885B6B96D2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F97317A4-4D9E-4BCF-A54D-88885B6B96D2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2A69F59-6E4A-4DF1-B8D3-ECBA233E4BAA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2A69F59-6E4A-4DF1-B8D3-ECBA233E4BAA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2A69F59-6E4A-4DF1-B8D3-ECBA233E4BAA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2A69F59-6E4A-4DF1-B8D3-ECBA233E4BAA}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
