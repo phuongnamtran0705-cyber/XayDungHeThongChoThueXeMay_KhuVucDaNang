@@ -11,7 +11,32 @@ public sealed class AccountHandler(DbHelper db) {
  static string Str(JsonElement d,string key,int max=255,bool required=true,bool trim=true){string s=d.ValueKind==JsonValueKind.Object && d.TryGetProperty(key,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString()!:""; if(trim)s=s.Trim(); if((required&&s.Length==0)||s.Length>max)throw new ArgumentException("Du lieu khong hop le: "+key);return s;}
  static ulong Id(JsonElement d,string key){if(d.ValueKind==JsonValueKind.Object&&d.TryGetProperty(key,out var x)&&x.TryGetUInt64(out var n)&&n>0)return n;throw new ArgumentException("ID khong hop le: "+key);}
  static string Email(JsonElement d){var s=Str(d,"email").ToLowerInvariant(); if(!System.Net.Mail.MailAddress.TryCreate(s,out var a)||a.Address!=s)throw new ArgumentException("Email khong hop le"); return s;}
- static string Pass(JsonElement d){var s=Str(d,"password",128,true,false);if(s.Length<8)throw new ArgumentException("Mat khau toi thieu 8 ky tu");return s;}
+static string Pass(JsonElement d)
+{
+    var s = Str(d, "password", 128, true, false);
+
+    if (s.Length < 8)
+        throw new ArgumentException(
+            "Mat khau toi thieu 8 ky tu");
+
+    return s;
+}
+
+static string Phone(JsonElement d, bool required = false)
+{
+    var phone = Str(d, "phone", 20, required);
+
+    if (phone.Length > 0 &&
+        (phone.Length < 10 ||
+         phone.Length > 11 ||
+         !phone.All(c => c >= '0' && c <= '9')))
+    {
+        throw new ArgumentException(
+            "So dien thoai phai co 10 hoac 11 chu so");
+    }
+
+    return phone;
+}
  static MySqlCommand Cmd(MySqlConnection c,string sql,params (string,object?)[] args){var cmd=new MySqlCommand(sql,c);foreach(var (k,v) in args)cmd.Parameters.AddWithValue(k,v??DBNull.Value);return cmd;}
  static async Task<int> Exec(MySqlConnection c,string sql,CancellationToken ct,params (string,object?)[] args){await using var cmd=Cmd(c,sql,args);return await cmd.ExecuteNonQueryAsync(ct);}
  static async Task<List<Dictionary<string,object?>>> Rows(MySqlConnection c,string sql,CancellationToken ct,params (string,object?)[] args){await using var cmd=Cmd(c,sql,args);await using var r=await cmd.ExecuteReaderAsync(ct);var list=new List<Dictionary<string,object?>>();while(await r.ReadAsync(ct)){var row=new Dictionary<string,object?>();for(int i=0;i<r.FieldCount;i++)row[r.GetName(i)]=r.IsDBNull(i)?null:r.GetValue(i);list.Add(row);}return list;}
@@ -23,7 +48,7 @@ public sealed class AccountHandler(DbHelper db) {
    if(req.Action=="LOGOUT"){s.Logout();return Ok("Da dang xuat");}
    await using var c=await db.OpenAsync(ct);
    if(req.Action=="LOGIN") {s.Logout();var rows=await Rows(c,IdentitySql+" AND u.email=@email",ct,("@email",Email(d)));var pw=Str(d,"password",128,true,false);if(rows.Count!=1||!PasswordHasher.Verify(pw,(string)rows[0]["password"]!))return Fail("Email/mat khau sai hoac tai khoan bi khoa");var r=rows[0];s.Authenticate(Convert.ToUInt64(r["id"]),(string)r["role"]!,Shop(r));return Ok("Dang nhap thanh cong",new{userId=s.UserId,name=r["name"],email=r["email"],role=s.Role,shopId=s.ShopId});}
-   if(req.Action=="REGISTER"){await Exec(c,"INSERT INTO users(name,email,password,phone,role) VALUES(@name,@email,@pw,@phone,'customer')",ct,("@name",Str(d,"name")),("@email",Email(d)),("@pw",PasswordHasher.Hash(Pass(d))),("@phone",Str(d,"phone",20,false)));return Ok("Dang ky thanh cong");}
+   if(req.Action=="REGISTER"){await Exec(c,"INSERT INTO users(name,email,password,phone,role) VALUES(@name,@email,@pw,@phone,'customer')",ct,("@name",Str(d,"name")),("@email",Email(d)),("@pw",PasswordHasher.Hash(Pass(d))),("@phone",Phone(d)));return Ok("Dang ky thanh cong");}
    if(!s.UserId.HasValue)return Fail("LOGIN_REQUIRED");
    var uid=s.UserId.Value;
    switch(req.Action){
@@ -32,7 +57,7 @@ public sealed class AccountHandler(DbHelper db) {
     case "REGISTER_SHOP":{
      Require(s,"customer","shop_owner");
      await using var tx=await c.BeginTransactionAsync(ct);
-     await using var insert=Cmd(c,"INSERT INTO shops(user_id,name,phone,address,district,description) VALUES(@id,@name,@phone,@address,@district,@description)",( "@id",uid),("@name",Str(d,"name")),("@phone",Str(d,"phone",20)),("@address",Str(d,"address",1000)),("@district",Str(d,"district",100)),("@description",Str(d,"description",2000,false)));insert.Transaction=tx;await insert.ExecuteNonQueryAsync(ct);
+     await using var insert=Cmd(c,"INSERT INTO shops(user_id,name,phone,address,district,description) VALUES(@id,@name,@phone,@address,@district,@description)",( "@id",uid),("@name",Str(d,"name")),("@phone",Phone(d,true)),("@address",Str(d,"address",1000)),("@district",Str(d,"district",100)),("@description",Str(d,"description",2000,false)));insert.Transaction=tx;await insert.ExecuteNonQueryAsync(ct);
      await using var update=Cmd(c,"UPDATE users SET role='shop_owner' WHERE id=@id AND role IN ('customer','shop_owner')",("@id",uid));update.Transaction=tx;await update.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);s.Logout();return Ok("Da gui duyet. Hay dang nhap lai.");}
     case "GET_SHOPS":{Require(s,"admin","shop_owner");return Ok("Cua hang",await Rows(c,"SELECT id,user_id,name,phone,address,district,status FROM shops WHERE (@admin=1 OR user_id=@id) ORDER BY id LIMIT 500",ct,("@admin",s.Role=="admin"),("@id",uid)));}
     case "APPROVE_SHOP":{Require(s,"admin");var status=Str(d,"status",20);if(!new[]{"approved","rejected","locked"}.Contains(status))return Fail("Trang thai sai");var n=await Exec(c,"UPDATE shops SET status=@status WHERE id=@id",ct,("@status",status),("@id",Id(d,"shopId")));return n>0?Ok("Da cap nhat cua hang"):Fail("Khong tim thay cua hang");}
