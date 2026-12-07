@@ -1,13 +1,14 @@
 using RentMTB.Client.Network;
 using System.Globalization;
+using RentMTB.Client.GUI.Common;
 namespace RentMTB.Client.GUI.Bookings;
 
 public sealed class BookingForm : Form
 {
     public BookingForm(TcpClientService network)
     {
-        Text="Đặt thuê xe"; Width=650; Height=680; StartPosition=FormStartPosition.CenterParent;
-        var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(18)};
+        Text="Đặt thuê xe"; Width=650; Height=760; StartPosition=FormStartPosition.CenterParent;
+        var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(25)};
         var vehicle=new TextBox{Width=550,PlaceholderText="ID xe từ danh sách tìm xe"};
         var start=new DateTimePicker{Width=550,Format=DateTimePickerFormat.Custom,CustomFormat="yyyy-MM-dd HH:mm",Value=DateTime.Now.AddHours(1)};
         var end=new DateTimePicker{Width=550,Format=DateTimePickerFormat.Custom,CustomFormat="yyyy-MM-dd HH:mm",Value=DateTime.Now.AddDays(1).AddHours(1)};
@@ -19,7 +20,7 @@ public sealed class BookingForm : Form
         var result=new Label{AutoSize=true,MaximumSize=new Size(550,0)};
         void Add(string label,Control control){panel.Controls.Add(new Label{Text=label,AutoSize=true});panel.Controls.Add(control);}
         Add("ID xe",vehicle);Add("Bắt đầu thuê (giờ Việt Nam)",start);Add("Kết thúc thuê",end);Add("Nhận xe: pickup tại cửa hàng / delivery giao xe",receive);Add("Địa chỉ giao xe",address);Add("Phương thức thanh toán dự kiến",method);Add("Ghi chú",note);
-        panel.Controls.AddRange([quote,create,result]);Controls.Add(panel);
+        panel.Controls.AddRange([quote,create,result]);Controls.Add(panel); UiTheme.Apply(this);
         async Task Send(bool booking)
         {
             if(!ulong.TryParse(vehicle.Text,out var id)||id==0){MessageBox.Show("ID xe phải là số dương");return;}
