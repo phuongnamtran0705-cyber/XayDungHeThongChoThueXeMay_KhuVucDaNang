@@ -35,8 +35,26 @@ public sealed class MainForm : Form {
    Edit("Ghi nhận thanh toán demo","RECORD_PAYMENT",[new("bookingId","ID đơn thuê","id"),new("paymentType","Khoản thu",Options:["rental","deposit"]),new("paymentMethod","Phương thức",Options:["cash","bank_transfer","vietqr"]),new("note","Ghi chú")]);
    Edit("Hoàn cọc demo","REFUND_DEPOSIT",[new("bookingId","ID đơn đã hoàn thành","id")]);
   }
-  var future=role switch{"customer"=>new[]{"Hợp đồng","Cứu hộ"},"receptionist"=>new[]{"Hợp đồng","Phân công"},"technician"=>new[]{"Giao / trả xe","Nhiệm vụ cứu hộ"},"shop_owner"=>new[]{"Thống kê"},_=>new[]{"Thống kê"}};
-  foreach(var title in future)panel.Controls.Add(new Button{Text=title+" (sau)",Width=205,Height=55,Enabled=false});
+  if(role is "customer" or "shop_owner" or "receptionist" or "admin") List("Hợp đồng","GET_CONTRACTS");
+  List("Biên bản giao / trả xe","GET_HANDOVERS");
+  List("Yêu cầu cứu hộ","GET_RESCUES");
+  List("Nhật ký cứu hộ","GET_INCIDENTS");
+  if(role is "shop_owner" or "receptionist") {
+   Edit("Tạo hợp đồng demo","CREATE_CONTRACT",[new("bookingId","ID đơn thuê","id"),new("terms","Điều khoản thuê xe")]);
+   Edit("Phân công giao / trả xe","ASSIGN_HANDOVER",[new("bookingId","ID đơn thuê","id"),new("reportType","Loại",Options:["pickup","return"]),new("technicianId","ID kỹ thuật viên","id")]);
+   Edit("Phân công cứu hộ","ASSIGN_RESCUE",[new("rescueId","ID cứu hộ","id"),new("technicianId","ID kỹ thuật viên","id")]);
+   Edit("Kết thúc cứu hộ","CLOSE_RESCUE",[new("rescueId","ID cứu hộ","id"),new("status","Trạng thái",Options:["completed","rejected"]),new("fee","Chi phí demo",Default:"0"),new("note","Ghi chú")]);
+  }
+  if(role is "customer" or "shop_owner" or "receptionist") {
+   Edit("Xác nhận hợp đồng demo","SIGN_CONTRACT",[new("bookingId","ID đơn thuê","id"),new("hash","Document hash từ hợp đồng đã xem")]);
+   Edit("Xác nhận biên bản","CONFIRM_HANDOVER",[new("bookingId","ID đơn thuê","id"),new("reportType","Loại",Options:["pickup","return"])]);
+  }
+  if(role=="technician") {
+   Edit("Lập biên bản giao / trả xe","CREATE_HANDOVER",[new("bookingId","ID đơn thuê","id"),new("reportType","Loại",Options:["pickup","return"]),new("odometer","Số kilomet"),new("fuel","Nhiên liệu"),new("brake","Phanh",Default:"OK"),new("tire","Lốp",Default:"OK"),new("light","Đèn",Default:"OK"),new("mirror","Gương",Default:"OK"),new("damage","Hư hỏng (để trống nếu không có)"),new("note","Ghi chú")]);
+   Edit("Cập nhật cứu hộ","UPDATE_RESCUE",[new("rescueId","ID cứu hộ","id"),new("status","Trạng thái",Options:["accepted","en_route","arrived","done"]),new("note","Ghi chú")]);
+  }
+  if(role=="customer") Edit("Gửi yêu cầu cứu hộ","CREATE_RESCUE",[new("bookingId","ID đơn đang thuê","id"),new("problem","Loại sự cố"),new("address","Địa chỉ"),new("description","Mô tả")]);
+  if(role is "admin" or "shop_owner") panel.Controls.Add(new Button{Text="Thống kê (sau)",Width=205,Height=55,Enabled=false});
   ButtonFor("Đăng xuất",()=>{Close();return Task.CompletedTask;});
  }
 }
