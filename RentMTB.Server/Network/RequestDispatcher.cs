@@ -6,6 +6,7 @@ public sealed class RequestDispatcher(DbHelper db) {
  readonly AccountHandler accounts=new(db);
  readonly VehicleHandler vehicles=new(db);
  readonly BookingHandler bookings=new(db);
+ readonly HandoverHandler handovers=new(db);
  public async Task<Response> DispatchAsync(Request req,Session session,CancellationToken ct){
   if(req.Action=="PING")return PacketHelper.Reply(req,true,"PONG",new{serverTime=DateTimeOffset.UtcNow});
   if(req.Action=="DB_TEST")return PacketHelper.Reply(req,true,"Database OK",new{categoryCount=await db.TestAsync(ct)});
