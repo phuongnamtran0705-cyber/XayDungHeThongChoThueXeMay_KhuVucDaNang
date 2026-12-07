@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RentMTB.Client.Network;
 using RentMTB.Client.GUI.Accounts;
+using RentMTB.Client.GUI.Vehicles;
 namespace RentMTB.Client.GUI.Main;
 public sealed class MainForm : Form {
  public MainForm(TcpClientService network,JsonElement account){var role=account.GetProperty("role").GetString();var name=account.GetProperty("name").GetString();Text=$"RentMTB - {name} ({role})";Width=920;Height=550;StartPosition=FormStartPosition.CenterScreen;
@@ -17,7 +18,12 @@ public sealed class MainForm : Form {
    Edit("Đổi trạng thái nhân viên","SET_STAFF_STATUS",[new("userId","ID nhân viên","id"),new("status","Trạng thái",Options:["active","inactive"])]);
   }
   if(role=="admin"){List("Danh sách tài khoản","GET_USERS");Edit("Khóa / mở tài khoản","LOCK_USER",[new("userId","ID tài khoản","id"),new("status","Trạng thái",Options:["locked","active"])]);Edit("Duyệt / khóa cửa hàng","APPROVE_SHOP",[new("shopId","ID cửa hàng","id"),new("status","Trạng thái",Options:["approved","rejected","locked"])]);}
-  var future=role switch{"customer"=>new[]{"Tìm xe","Đơn thuê","Hợp đồng","Cứu hộ","Đánh giá"},"receptionist"=>new[]{"Duyệt đơn","Hợp đồng","Thanh toán","Phân công"},"technician"=>new[]{"Giao / trả xe","Nhiệm vụ cứu hộ"},"shop_owner"=>new[]{"Quản lý xe","Thống kê"},_=>new[]{"Danh mục xe","Thống kê"}};
+  if(role=="customer"||role=="shop_owner"||role=="admin")ButtonFor("Tìm xe",()=>{using var f=new VehicleListForm(network,false);f.ShowDialog(this);return Task.CompletedTask;});
+  if(role=="shop_owner")ButtonFor("Quản lý xe",()=>{using var f=new VehicleListForm(network,true);f.ShowDialog(this);return Task.CompletedTask;});
+  if(role=="admin"){List("Danh mục xe","GET_CATEGORIES");Edit("Thêm danh mục","SAVE_CATEGORY",[new("name","Tên"),new("slug","Slug"),new("description","Mô tả")]);Edit("Sửa danh mục","SAVE_CATEGORY",[new("id","ID","id"),new("name","Tên"),new("slug","Slug"),new("description","Mô tả")]);Edit("Ẩn / hiện đánh giá","MODERATE_REVIEW",[new("reviewId","ID đánh giá","id"),new("status","Trạng thái",Options:["visible","hidden"])]);}
+  if(role=="admin"||role=="shop_owner")List("Quản lý đánh giá","GET_MY_REVIEWS");
+  if(role=="customer")Edit("Gửi đánh giá","ADD_REVIEW",[new("bookingId","ID đơn thuê đã hoàn thành","id"),new("rating","Số sao",Options:["1","2","3","4","5"]),new("comment","Nhận xét")]);
+  var future=role switch{"customer"=>new[]{"Đơn thuê","Hợp đồng","Cứu hộ"},"receptionist"=>new[]{"Duyệt đơn","Hợp đồng","Thanh toán","Phân công"},"technician"=>new[]{"Giao / trả xe","Nhiệm vụ cứu hộ"},"shop_owner"=>new[]{"Thống kê"},_=>new[]{"Thống kê"}};
   foreach(var title in future)panel.Controls.Add(new Button{Text=title+" (sau)",Width=205,Height=55,Enabled=false});
   ButtonFor("Đăng xuất",()=>{Close();return Task.CompletedTask;});
  }
