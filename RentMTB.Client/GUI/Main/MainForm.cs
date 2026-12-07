@@ -1,12 +1,24 @@
+using System.Text.Json;
 using RentMTB.Client.Network;
+using RentMTB.Client.GUI.Accounts;
 namespace RentMTB.Client.GUI.Main;
 public sealed class MainForm : Form {
- private readonly TcpClientService network;
- private readonly TextBox result=new(){Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical};
- public MainForm(TcpClientService network){this.network=network; Text="RentMTB - Core test (chưa đăng nhập)";Width=850;Height=500;
-  var top=new FlowLayoutPanel(){Dock=DockStyle.Top,Height=60,Padding=new Padding(8)};
-  foreach(var action in new[]{"PING","DB_TEST"}) {var button=new Button(){Text=action,AutoSize=true};button.Click+=async(_,_)=>{button.Enabled=false;try{var r=await network.SendAsync(action);result.AppendText($"{r.Message}: {r.Data}{Environment.NewLine}");}catch(Exception ex){MessageBox.Show(ex.Message);}finally{button.Enabled=true;}};top.Controls.Add(button);}
-  var menu=new MenuStrip(); foreach(var role in new[]{"customer","receptionist","technician","shop_owner","admin"}) menu.Items.Add(new ToolStripMenuItem(role){Enabled=false});
-  Controls.Add(result);Controls.Add(top);Controls.Add(menu);MainMenuStrip=menu;
+ public MainForm(TcpClientService network,JsonElement account){var role=account.GetProperty("role").GetString();var name=account.GetProperty("name").GetString();Text=$"RentMTB - {name} ({role})";Width=920;Height=550;StartPosition=FormStartPosition.CenterScreen;
+  var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(20),AutoScroll=true};Controls.Add(panel);
+  var header=new Label{Text=$"Xin chào {name} | Vai trò: {role}",AutoSize=true,Font=new Font("Segoe UI",14)};panel.Controls.Add(header);panel.SetFlowBreak(header,true);
+  void ButtonFor(string title,Func<Task> run){var b=new Button{Text=title,Width=205,Height=55};panel.Controls.Add(b);b.Click+=async(_,_)=>{b.Enabled=false;try{await run();}catch(Exception ex){MessageBox.Show(ex.Message);}finally{if(!IsDisposed)b.Enabled=true;}};}
+  void Edit(string title,string action,Field[] fields){ButtonFor(title,()=>{using var f=new ActionForm(network,title,action,fields);f.ShowDialog(this);return Task.CompletedTask;});}
+  void List(string title,string action){ButtonFor(title,()=>{using var f=new ListForm(network,title,action);f.ShowDialog(this);return Task.CompletedTask;});}
+  ButtonFor("Hồ sơ cá nhân",async()=>{var r=await network.SendAsync("GET_PROFILE");if(!r.Success){MessageBox.Show(r.Message);return;}string V(string k)=>r.Data.TryGetProperty(k,out var v)?v.ToString():"";using var f=new ActionForm(network,"Hồ sơ - "+V("email"),"UPDATE_PROFILE",[new("name","Họ tên",Default:V("name")),new("phone","Điện thoại",Default:V("phone")),new("address","Địa chỉ",Default:V("address"))]);f.ShowDialog(this);});
+  if(role=="customer"||role=="shop_owner")ButtonFor("Đăng ký cửa hàng",()=>{using var f=new ActionForm(network,"Đăng ký cửa hàng","REGISTER_SHOP",[new("name","Tên cửa hàng"),new("phone","Điện thoại"),new("address","Địa chỉ"),new("district","Khu vực"),new("description","Mô tả")]);if(f.ShowDialog(this)==DialogResult.OK)Close();return Task.CompletedTask;});
+  if(role=="shop_owner"||role=="admin"){
+   List("Danh sách cửa hàng","GET_SHOPS");List("Danh sách nhân viên","GET_STAFF");
+   var fields=new List<Field>{new("name","Họ tên"),new("email","Email"),new("phone","Điện thoại"),new("password","Mật khẩu","password"),new("role","Vị trí",Options:["receptionist","technician"])};if(role=="admin")fields.Insert(0,new("shopId","ID cửa hàng","id"));Edit("Tạo nhân viên","CREATE_STAFF",fields.ToArray());
+   Edit("Đổi trạng thái nhân viên","SET_STAFF_STATUS",[new("userId","ID nhân viên","id"),new("status","Trạng thái",Options:["active","inactive"])]);
+  }
+  if(role=="admin"){List("Danh sách tài khoản","GET_USERS");Edit("Khóa / mở tài khoản","LOCK_USER",[new("userId","ID tài khoản","id"),new("status","Trạng thái",Options:["locked","active"])]);Edit("Duyệt / khóa cửa hàng","APPROVE_SHOP",[new("shopId","ID cửa hàng","id"),new("status","Trạng thái",Options:["approved","rejected","locked"])]);}
+  var future=role switch{"customer"=>new[]{"Tìm xe","Đơn thuê","Hợp đồng","Cứu hộ","Đánh giá"},"receptionist"=>new[]{"Duyệt đơn","Hợp đồng","Thanh toán","Phân công"},"technician"=>new[]{"Giao / trả xe","Nhiệm vụ cứu hộ"},"shop_owner"=>new[]{"Quản lý xe","Thống kê"},_=>new[]{"Danh mục xe","Thống kê"}};
+  foreach(var title in future)panel.Controls.Add(new Button{Text=title+" (sau)",Width=205,Height=55,Enabled=false});
+  ButtonFor("Đăng xuất",()=>{Close();return Task.CompletedTask;});
  }
 }
