@@ -2,6 +2,7 @@ using System.Text.Json;
 using RentMTB.Client.Network;
 using RentMTB.Client.GUI.Accounts;
 using RentMTB.Client.GUI.Vehicles;
+using RentMTB.Client.GUI.Bookings;
 namespace RentMTB.Client.GUI.Main;
 public sealed class MainForm : Form {
  public MainForm(TcpClientService network,JsonElement account){var role=account.GetProperty("role").GetString();var name=account.GetProperty("name").GetString();Text=$"RentMTB - {name} ({role})";Width=920;Height=550;StartPosition=FormStartPosition.CenterScreen;
@@ -23,7 +24,18 @@ public sealed class MainForm : Form {
   if(role=="admin"){List("Danh mục xe","GET_CATEGORIES");Edit("Thêm danh mục","SAVE_CATEGORY",[new("name","Tên"),new("slug","Slug"),new("description","Mô tả")]);Edit("Sửa danh mục","SAVE_CATEGORY",[new("id","ID","id"),new("name","Tên"),new("slug","Slug"),new("description","Mô tả")]);Edit("Ẩn / hiện đánh giá","MODERATE_REVIEW",[new("reviewId","ID đánh giá","id"),new("status","Trạng thái",Options:["visible","hidden"])]);}
   if(role=="admin"||role=="shop_owner")List("Quản lý đánh giá","GET_MY_REVIEWS");
   if(role=="customer")Edit("Gửi đánh giá","ADD_REVIEW",[new("bookingId","ID đơn thuê đã hoàn thành","id"),new("rating","Số sao",Options:["1","2","3","4","5"]),new("comment","Nhận xét")]);
-  var future=role switch{"customer"=>new[]{"Đơn thuê","Hợp đồng","Cứu hộ"},"receptionist"=>new[]{"Duyệt đơn","Hợp đồng","Thanh toán","Phân công"},"technician"=>new[]{"Giao / trả xe","Nhiệm vụ cứu hộ"},"shop_owner"=>new[]{"Thống kê"},_=>new[]{"Thống kê"}};
+  if(role=="customer") {
+   ButtonFor("Đặt thuê xe",()=>{using var f=new BookingForm(network);f.ShowDialog(this);return Task.CompletedTask;});
+   Edit("Hủy đơn thuê","CANCEL_BOOKING",[new("bookingId","ID đơn thuê","id")]);
+  }
+  if(role is "customer" or "shop_owner" or "receptionist" or "admin") {List("Danh sách đơn thuê","GET_BOOKINGS");List("Lịch sử thanh toán","GET_PAYMENTS");}
+  if(role is "shop_owner" or "receptionist") {
+   Edit("Duyệt đơn","CONFIRM_BOOKING",[new("bookingId","ID đơn thuê","id")]);
+   Edit("Từ chối đơn","REJECT_BOOKING",[new("bookingId","ID đơn thuê","id")]);
+   Edit("Ghi nhận thanh toán demo","RECORD_PAYMENT",[new("bookingId","ID đơn thuê","id"),new("paymentType","Khoản thu",Options:["rental","deposit"]),new("paymentMethod","Phương thức",Options:["cash","bank_transfer","vietqr"]),new("note","Ghi chú")]);
+   Edit("Hoàn cọc demo","REFUND_DEPOSIT",[new("bookingId","ID đơn đã hoàn thành","id")]);
+  }
+  var future=role switch{"customer"=>new[]{"Hợp đồng","Cứu hộ"},"receptionist"=>new[]{"Hợp đồng","Phân công"},"technician"=>new[]{"Giao / trả xe","Nhiệm vụ cứu hộ"},"shop_owner"=>new[]{"Thống kê"},_=>new[]{"Thống kê"}};
   foreach(var title in future)panel.Controls.Add(new Button{Text=title+" (sau)",Width=205,Height=55,Enabled=false});
   ButtonFor("Đăng xuất",()=>{Close();return Task.CompletedTask;});
  }
