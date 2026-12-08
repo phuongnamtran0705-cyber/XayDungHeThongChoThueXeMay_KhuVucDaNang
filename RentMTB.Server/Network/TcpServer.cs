@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using RentMTB.Server.Monitoring;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -32,15 +34,24 @@ public sealed class TcpServer(RequestDispatcher dispatcher, Action<string> log, 
    if(string.IsNullOrWhiteSpace(req.RequestId) || req.RequestId.Length>128)
     throw new IOException("Invalid request ID");
    if(string.IsNullOrWhiteSpace(req.Action) || req.Action.Length>128 || req.Data.ValueKind==JsonValueKind.Undefined) {
+    log($"RECV {session.Id} {NetworkAudit.ActionName(req.Action)} {NetworkAudit.RequestId(req.RequestId)} JSON {NetworkAudit.RequestJson(req)}");
     log($"Invalid request envelope {session.Id}");
-    await PacketHelper.WriteAsync(stream,PacketHelper.Reply(req,false,"INVALID_REQUEST"),ct);
+    var invalid=PacketHelper.Reply(req,false,"INVALID_REQUEST");
+    await PacketHelper.WriteAsync(stream,invalid,ct);
+    log($"SEND {NetworkAudit.RequestId(req.RequestId)} False 0 ms JSON {NetworkAudit.ResponseJson(invalid)}");
     continue;
    }
-   log($"RECV {session.Id} {req.Action} {req.RequestId}");
+   var action=NetworkAudit.ActionName(req.Action); var requestId=NetworkAudit.RequestId(req.RequestId);
+   var sw=Stopwatch.StartNew();
+   log($"RECV {session.Id} {action} {requestId} JSON {NetworkAudit.RequestJson(req)}");
+   using var audit=DbAudit.Begin(log,requestId);
    Response response;
    try { response=await dispatcher.DispatchAsync(req,session,ct); }
    catch(Exception ex) when(!ct.IsCancellationRequested) { log("Handler error: "+ex.GetType().Name); response=PacketHelper.Reply(req,false,"SERVER_ERROR"); }
-   await PacketHelper.WriteAsync(stream,response,ct); log($"SEND {req.RequestId} {response.Success}");
+   await PacketHelper.WriteAsync(stream,response,ct);
+   log($"SEND {requestId} {response.Success} {sw.ElapsedMilliseconds} ms JSON {NetworkAudit.ResponseJson(response)}");
+   log($"SESSION {session.Id} {session.UserId?.ToString() ?? "-"} {NetworkAudit.Role(session.Role)}");
+   if(!response.Success)log($"WARNING {session.Id} {action} {requestId} Request rejected");
   }}} catch(Exception ex) { if(!ct.IsCancellationRequested && ex is not EndOfStreamException) log("Client ended: "+ex.GetType().Name); }
   finally { clients.TryRemove(session.Id,out _); count(clients.Count); log($"Disconnected {session.Id}"); }
  }

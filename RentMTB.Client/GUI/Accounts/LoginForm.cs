@@ -10,7 +10,7 @@ public sealed class LoginForm : Form
   BackColor=UiTheme.Canvas; Font=new Font("Segoe UI",10F);
   var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=new Padding(0)};layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,300));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));Controls.Add(layout);
   var brand=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,BackColor=UiTheme.Navy,Padding=new Padding(25,75,15,20),Margin=new Padding(0)};layout.Controls.Add(brand,0,0);
-  brand.Controls.Add(new Label{Text="RentMTB",Font=new Font("Segoe UI",32,FontStyle.Bold),ForeColor=Color.White,AutoSize=true});
+  brand.Controls.Add(new Label{Text="RentMTB",Font=new Font("Segoe UI",24,FontStyle.Bold),ForeColor=Color.White,AutoSize=false,Width=245,Height=56});
   brand.Controls.Add(new Label{Text="THUÊ XE MÁY ĐÀ NẴNG",ForeColor=Color.FromArgb(180,202,218),AutoSize=true});
   brand.Controls.Add(new Label{Text="Một kết nối.\nMọi hành trình.",Font=new Font("Segoe UI",17),ForeColor=Color.White,AutoSize=true,Margin=new Padding(0,40,0,0)});
   var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(34,35,20,20),BackColor=Color.White,Margin=new Padding(0)};layout.Controls.Add(panel,1,0);

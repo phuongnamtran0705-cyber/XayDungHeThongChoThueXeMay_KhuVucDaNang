@@ -1,3 +1,4 @@
+using RentMTB.Server.Monitoring;
 using System.Data;
 using System.Text.Json;
 using System.Security.Cryptography;
@@ -10,13 +11,13 @@ using RentMTB.Server.Network;
 namespace RentMTB.Server.Handlers;
 public sealed class HandoverHandler(DbHelper db)
 {
- public static readonly HashSet<string> Actions=new(StringComparer.Ordinal){"GET_CONTRACTS","CREATE_CONTRACT","SIGN_CONTRACT","GET_HANDOVERS","ASSIGN_HANDOVER","CREATE_HANDOVER","CONFIRM_HANDOVER","GET_RESCUES","CREATE_RESCUE","ASSIGN_RESCUE","UPDATE_RESCUE","CLOSE_RESCUE","GET_INCIDENTS"};
+ public static readonly HashSet<string> Actions=new(StringComparer.Ordinal){"GET_CONTRACTS","CREATE_CONTRACT","SIGN_CONTRACT","GET_HANDOVERS","ASSIGN_HANDOVER","CREATE_HANDOVER","CONFIRM_HANDOVER","GET_RESCUES","CREATE_RESCUE","ASSIGN_RESCUE","UPDATE_RESCUE","CLOSE_RESCUE","GET_INCIDENTS","GET_TECHNICIANS"};
  static string S(JsonElement d,string k,int max=1000,bool required=true){var v=d.ValueKind==JsonValueKind.Object&&d.TryGetProperty(k,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString()!.Trim():"";if(v.Length>max||(required&&v.Length==0))throw new ArgumentException("Du lieu sai: "+k);return v;}
  static ulong Id(JsonElement d,string k){if(d.TryGetProperty(k,out var x)&&ulong.TryParse(x.ToString(),out var n)&&n>0)return n;throw new ArgumentException("ID sai: "+k);}
  static void Check(bool ok){if(!ok)throw new ArgumentException("Khong du dieu kien hoac khong co quyen");}
  static MySqlCommand Cmd(MySqlConnection c,MySqlTransaction? t,string sql,(string,object?)[] a){var cmd=new MySqlCommand(sql,c){Transaction=t};foreach(var (k,v) in a)cmd.Parameters.AddWithValue(k,v??DBNull.Value);return cmd;}
- static async Task<List<Dictionary<string,object?>>> Rows(MySqlConnection c,MySqlTransaction? t,CancellationToken ct,string sql,params (string,object?)[] a){await using var cmd=Cmd(c,t,sql,a);await using var r=await cmd.ExecuteReaderAsync(ct);var list=new List<Dictionary<string,object?>>();while(await r.ReadAsync(ct)){var row=new Dictionary<string,object?>();for(int i=0;i<r.FieldCount;i++)row[r.GetName(i)]=r.IsDBNull(i)?null:r.GetValue(i);list.Add(row);}return list;}
- static async Task<int> Exec(MySqlConnection c,MySqlTransaction t,CancellationToken ct,string sql,params (string,object?)[] a){await using var cmd=Cmd(c,t,sql,a);return await cmd.ExecuteNonQueryAsync(ct);}
+ static async Task<List<Dictionary<string,object?>>> Rows(MySqlConnection c,MySqlTransaction? t,CancellationToken ct,string sql,params (string,object?)[] a){await using var cmd=Cmd(c,t,sql,a);await using var r=await DbAudit.Reader(cmd,ct);var list=new List<Dictionary<string,object?>>();while(await r.ReadAsync(ct)){var row=new Dictionary<string,object?>();for(int i=0;i<r.FieldCount;i++)row[r.GetName(i)]=r.IsDBNull(i)?null:r.GetValue(i);list.Add(row);}return list;}
+ static async Task<int> Exec(MySqlConnection c,MySqlTransaction t,CancellationToken ct,string sql,params (string,object?)[] a){await using var cmd=Cmd(c,t,sql,a);return await DbAudit.NonQuery(cmd,ct);}
  const string Join=" FROM bookings b JOIN vehicles v ON v.id=b.vehicle_id JOIN shops sh ON sh.id=v.shop_id ";
  const string Scope="((@role='customer' AND b.user_id=@uid) OR (@role='shop_owner' AND sh.user_id=@uid AND sh.status='approved') OR (@role='receptionist' AND sh.id=@shop AND sh.status='approved') OR (@role='technician' AND sh.id=@shop AND (b.pickup_technician_id=@uid OR b.return_technician_id=@uid OR EXISTS(SELECT 1 FROM rescue_requests rr JOIN rescue_assignments ra ON ra.rescue_request_id=rr.id WHERE rr.booking_id=b.id AND ra.technician_id=@uid))) OR @role='admin')";
  static bool IsId(object? x,ulong id)=>x!=null&&Convert.ToUInt64(x)==id;
@@ -26,10 +27,11 @@ public sealed class HandoverHandler(DbHelper db)
  Check(s.UserId.HasValue);var uid=s.UserId!.Value;var d=req.Data;bool staff=s.Role is "shop_owner" or "receptionist";bool tech=s.Role=="technician";bool customer=s.Role=="customer";
  await using var c=await db.OpenAsync(ct);
  (string,object?)[] scope=[("@role",s.Role),("@uid",uid),("@shop",s.ShopId)];
+ if(req.Action=="GET_TECHNICIANS"){Check(staff);return Ok("Ky thuat vien",await Rows(c,null,ct,"SELECT u.id,CONCAT(u.name,' - ',sh.name) AS name,p.shop_id FROM users u JOIN staff_profiles p ON p.user_id=u.id JOIN shops sh ON sh.id=p.shop_id WHERE ((@role='shop_owner' AND sh.user_id=@uid) OR (@role='receptionist' AND p.shop_id=@shop)) AND sh.status='approved' AND p.position='technician' AND p.employment_status='active' AND u.role='technician' AND u.status='active' ORDER BY u.name",("@shop",s.ShopId),("@role",s.Role),("@uid",uid)));}
  string? list=req.Action switch{
  "GET_CONTRACTS"=>"SELECT k.id,k.booking_id,k.contract_code,k.status,k.terms_snapshot,k.lessor_snapshot,k.lessee_snapshot,k.vehicle_snapshot,k.rent_start,k.rent_end,k.rental_amount,k.deposit_amount,k.document_hash"+Join+" JOIN rental_contracts k ON k.booking_id=b.id WHERE "+Scope+" AND @role<>'technician' ORDER BY k.id DESC LIMIT 200",
  "GET_HANDOVERS"=>"SELECT b.id AS booking_id,b.status,b.pickup_technician_id,b.return_technician_id,h.id AS report_id,h.report_type,h.odometer,h.fuel_level,h.scratch_description,h.customer_confirmed_at,h.shop_confirmed_at,h.note"+Join+" LEFT JOIN handover_reports h ON h.booking_id=b.id WHERE "+Scope+" ORDER BY b.id DESC LIMIT 200",
- "GET_RESCUES"=>"SELECT r.id,r.booking_id,r.problem_type,r.address,r.description,r.status,r.final_fee,a.technician_id,a.status AS assignment_status"+Join+" JOIN rescue_requests r ON r.booking_id=b.id LEFT JOIN rescue_assignments a ON a.rescue_request_id=r.id WHERE "+Scope+" AND (@role<>'technician' OR a.technician_id=@uid) ORDER BY r.id DESC LIMIT 200",
+ "GET_RESCUES"=>"SELECT r.id,r.booking_id,sh.id AS shop_id,sh.name AS shop,r.problem_type,r.address,r.description,r.status,r.final_fee,a.technician_id,a.status AS assignment_status"+Join+" JOIN rescue_requests r ON r.booking_id=b.id LEFT JOIN rescue_assignments a ON a.rescue_request_id=r.id WHERE "+Scope+" AND (@role<>'technician' OR a.technician_id=@uid) ORDER BY r.id DESC LIMIT 200",
  "GET_INCIDENTS"=>"SELECT l.id,l.rescue_request_id,l.event_type,l.description,l.proposed_fee,l.occurred_at"+Join+" JOIN rescue_requests r ON r.booking_id=b.id JOIN incident_logs l ON l.rescue_request_id=r.id WHERE "+Scope+" AND (@role<>'technician' OR EXISTS(SELECT 1 FROM rescue_assignments a WHERE a.rescue_request_id=r.id AND a.technician_id=@uid)) ORDER BY l.id DESC LIMIT 200",_=>null};
  if(list!=null)return Ok("Danh sach",await Rows(c,null,ct,list,scope));
  await using var t=await c.BeginTransactionAsync(IsolationLevel.ReadCommitted,ct);

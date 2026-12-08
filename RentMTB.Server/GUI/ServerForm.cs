@@ -16,7 +16,13 @@ public sealed class ServerForm : Form
     readonly Label status=new(), dbStatus=new(), uptime=new(), online=new(), received=new(), sent=new(), errors=new();
     readonly TabControl tabs=new(){Dock=DockStyle.Fill,SizeMode=TabSizeMode.Fixed,ItemSize=new Size(170,42),DrawMode=TabDrawMode.OwnerDrawFixed};
     readonly DataGridView clients=new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false};
-    readonly RichTextBox log=new(){Dock=DockStyle.Fill,ReadOnly=true,WordWrap=false,BackColor=Navy,ForeColor=Color.White,BorderStyle=BorderStyle.None,Font=new Font("Consolas",10)};
+    readonly RichTextBox log=new(){Dock=DockStyle.Fill,ReadOnly=true,WordWrap=true,BackColor=Navy,ForeColor=Color.White,BorderStyle=BorderStyle.None,Font=new Font("Consolas",10)};
+    readonly RichTextBox sqlLog=NewLog(), errorLog=NewLog();
+    readonly RichTextBox requestDetail=NewLog(), sqlDetail=NewLog(), responseDetail=NewLog();
+    readonly DataGridView history=new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false};
+    readonly TabControl logTabs=new(){Dock=DockStyle.Fill,SizeMode=TabSizeMode.Fixed,ItemSize=new Size(180,34),DrawMode=TabDrawMode.OwnerDrawFixed};
+    bool rebuilding;
+    static RichTextBox NewLog()=>new(){Dock=DockStyle.Fill,ReadOnly=true,WordWrap=true,BackColor=Navy,ForeColor=Color.White,BorderStyle=BorderStyle.None,Font=new Font("Consolas",10)};
     readonly ComboBox filter=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=135};
     readonly TextBox search=new(){Width=230,PlaceholderText="Tìm trong nhật ký..."};
     readonly List<(DateTime Time,string Kind,string Message)> entries=new();
@@ -31,7 +37,7 @@ public sealed class ServerForm : Form
     public ServerForm()
     {
         Text="RentMTB | Server Control Center V3"; StartPosition=FormStartPosition.CenterScreen;
-        ClientSize=new Size(1100,740); MinimumSize=new Size(900,740); AutoScaleMode=AutoScaleMode.Dpi;
+        WindowState=FormWindowState.Maximized; ClientSize=new Size(1100,740); MinimumSize=new Size(900,740); AutoScaleMode=AutoScaleMode.Dpi;
         Font=new Font("Segoe UI",10); BackColor=Bg; ForeColor=Ink;
         var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(18)};
         root.RowStyles.Add(new RowStyle(SizeType.Absolute,82)); root.RowStyles.Add(new RowStyle(SizeType.Absolute,105));
@@ -79,35 +85,87 @@ public sealed class ServerForm : Form
         var p=Page("02  CLIENT");var body=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1};body.RowStyles.Add(new RowStyle(SizeType.Absolute,42));body.RowStyles.Add(new RowStyle(SizeType.Percent,100));body.RowStyles.Add(new RowStyle(SizeType.Absolute,35));
         body.Controls.Add(LabelOf("Phiên TCP đang kết nối  /  Active sessions",16,Ink,true),0,0);
         clients.BackgroundColor=Color.White;clients.BorderStyle=BorderStyle.None;clients.EnableHeadersVisualStyles=false;clients.ColumnHeadersDefaultCellStyle.BackColor=Navy;clients.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;clients.ColumnHeadersDefaultCellStyle.SelectionBackColor=Navy;clients.ColumnHeadersDefaultCellStyle.SelectionForeColor=Color.White;clients.ColumnHeadersHeight=40;clients.RowTemplate.Height=34;clients.AlternatingRowsDefaultCellStyle.BackColor=Bg;clients.DefaultCellStyle.SelectionBackColor=Teal;clients.DefaultCellStyle.SelectionForeColor=Color.White;
-        foreach(var pair in new[]{("id","Session ID"),("endpoint","IP : Port"),("connected","Kết nối lúc"),("action","Action gần nhất")}){int i=clients.Columns.Add(pair.Item1,pair.Item2);clients.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;}
+        foreach(var pair in new[]{("id","Session ID"),("endpoint","IP : Port"),("connected","Kết nối lúc"),("action","Action gần nhất"),("account","User ID"),("role","Vai trò")}){int i=clients.Columns.Add(pair.Item1,pair.Item2);clients.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;}
         clients.Columns[0].FillWeight=150;clients.Columns[2].FillWeight=70;body.Controls.Add(clients,0,1);body.Controls.Add(LabelOf("Danh sách dựa trên sự kiện Connected / Disconnected hiện có của TCP Server.",9,Muted),0,2);p.Controls.Add(body);return p;
     }
     TabPage BuildLogTab()
     {
-        var p=Page("03  LOG & ERROR");var body=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1};body.RowStyles.Add(new RowStyle(SizeType.Absolute,45));body.RowStyles.Add(new RowStyle(SizeType.Absolute,48));body.RowStyles.Add(new RowStyle(SizeType.Percent,100));body.Controls.Add(LabelOf("Nhật ký hệ thống  /  Live event stream",16,Ink,true),0,0);
-        var tools=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};filter.Items.AddRange(new object[]{"ALL","INFO","CLIENT","RECV","SEND","DATABASE","ERROR"});filter.SelectedIndex=0;tools.Controls.Add(filter);tools.Controls.Add(search);var clear=new Button();ButtonStyle(clear,"Xóa hiển thị",Muted);clear.Height=30;clear.Click+=(_,_)=>{entries.Clear();log.Clear();};tools.Controls.Add(clear);body.Controls.Add(tools,0,1);body.Controls.Add(log,0,2);filter.SelectedIndexChanged+=(_,_)=>RefreshLog();search.TextChanged+=(_,_)=>RefreshLog();p.Controls.Add(body);return p;
+        var p=Page("03  LOG & ERROR");
+        var body=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1};
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute,42));body.RowStyles.Add(new RowStyle(SizeType.Absolute,44));body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        body.Controls.Add(LabelOf("Trung tâm giám sát  /  Audit center",16,Ink,true),0,0);
+        var tools=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};
+        filter.Items.AddRange(new object[]{"ALL","INFO","CLIENT","RECV","SEND","DATABASE","WARNING","ERROR"});filter.SelectedIndex=0;
+        tools.Controls.Add(filter);tools.Controls.Add(search);var clear=new Button();ButtonStyle(clear,"Xóa hiển thị",Muted);clear.Height=30;
+        clear.Click+=(_,_)=>{entries.Clear();RefreshLog();};tools.Controls.Add(clear);body.Controls.Add(tools,0,1);
+        var activity=Page("LỊCH SỬ THAO TÁC");var sql=Page("NHẬT KÝ SQL");var error=Page("CẢNH BÁO / LỖI");
+        logTabs.DrawItem+=(_,e)=>{bool active=e.Index==logTabs.SelectedIndex;using var brush=new SolidBrush(active?Teal:Color.White);e.Graphics.FillRectangle(brush,e.Bounds);TextRenderer.DrawText(e.Graphics,logTabs.TabPages[e.Index].Text,Font,e.Bounds,active?Color.White:Ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);};
+        var layout=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,SplitterWidth=6,BackColor=Bg};
+        var upper=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2};upper.RowStyles.Add(new RowStyle(SizeType.Percent,78));upper.RowStyles.Add(new RowStyle(SizeType.Percent,22));
+        bool sized=false;layout.SizeChanged+=(_,_)=>{if(!sized&&layout.Height>=220){layout.SplitterDistance=(int)(layout.Height*0.36);sized=true;}};
+        history.BackgroundColor=Color.White;history.BorderStyle=BorderStyle.None;history.EnableHeadersVisualStyles=false;history.ColumnHeadersDefaultCellStyle.BackColor=Navy;history.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;history.ColumnHeadersDefaultCellStyle.SelectionBackColor=Navy;history.ColumnHeadersHeight=32;history.RowTemplate.Height=28;history.DefaultCellStyle.SelectionBackColor=Teal;history.DefaultCellStyle.SelectionForeColor=Color.White;
+        foreach(var h in new[]{"Giờ","Action","Request ID","Kết quả","Độ trễ"}){int c=history.Columns.Add("c"+history.Columns.Count,h);history.Columns[c].SortMode=DataGridViewColumnSortMode.NotSortable;}
+        history.Columns[2].FillWeight=180;history.Columns[0].FillWeight=65;history.Columns[4].FillWeight=65;
+        upper.Controls.Add(history,0,0);upper.Controls.Add(log,0,1);layout.Panel1.Controls.Add(upper);
+        var details=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Vertical,SplitterWidth=6,BackColor=Bg};
+        var right=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Vertical,SplitterWidth=6,BackColor=Bg};details.Panel2.Controls.Add(right);
+        bool widthSized=false,rightSized=false;details.SizeChanged+=(_,_)=>{if(!widthSized&&details.Width>=300){details.SplitterDistance=details.Width/3;widthSized=true;}};right.SizeChanged+=(_,_)=>{if(!rightSized&&right.Width>=200){right.SplitterDistance=right.Width/2;rightSized=true;}};
+        void Pane(string title,RichTextBox box,int col,Color color){var panel=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=2,ColumnCount=1,BackColor=Color.White,Margin=new Padding(2)};panel.RowStyles.Add(new RowStyle(SizeType.Absolute,28));panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));var bar=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=new Padding(0)};bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,78));bar.Controls.Add(LabelOf(title,9,color,true),0,0);var copy=new Button{Text="Sao chép",Dock=DockStyle.Fill,FlatStyle=FlatStyle.Flat,ForeColor=color,BackColor=Color.White,Margin=new Padding(0),Cursor=Cursors.Hand,Font=new Font("Segoe UI",9)};copy.FlatAppearance.BorderSize=0;copy.Click+=(_,_)=>{if(box.TextLength>0)try{Clipboard.SetText(box.Text);}catch(System.Runtime.InteropServices.ExternalException){MessageBox.Show("Clipboard đang bận, vui lòng thử lại.");}};bar.Controls.Add(copy,1,0);panel.Controls.Add(bar,0,0);panel.Controls.Add(box,0,1);(col==0?details.Panel1:col==1?right.Panel1:right.Panel2).Controls.Add(panel);}
+        Pane("01  JSON REQUEST",requestDetail,0,Teal);Pane("02  SQL / MYSQL",sqlDetail,1,Ink);Pane("03  JSON RESPONSE",responseDetail,2,Teal);
+        layout.Panel2.Controls.Add(details);activity.Controls.Add(layout);sql.Controls.Add(sqlLog);error.Controls.Add(errorLog);
+        logTabs.TabPages.AddRange(new[]{activity,sql,error});body.Controls.Add(logTabs,0,2);
+        history.SelectionChanged+=(_,_)=>{if(!rebuilding)ShowDetails();};
+        logTabs.SelectedIndexChanged+=(_,_)=>{filter.SelectedIndex=0;RefreshLog();};filter.SelectedIndexChanged+=(_,_)=>RefreshLog();search.TextChanged+=(_,_)=>RefreshLog();p.Controls.Add(body);return p;
+    }
+    static string[] HeaderParts(string message)=>message.Split(" JSON ",2,StringSplitOptions.None)[0].Split(' ',StringSplitOptions.RemoveEmptyEntries);
+    static string JsonPart(string message){int i=message.IndexOf(" JSON ",StringComparison.Ordinal);if(i<0)return "Không có JSON.";var raw=message[(i+6)..];try{using var doc=System.Text.Json.JsonDocument.Parse(raw);return System.Text.Json.JsonSerializer.Serialize(doc.RootElement,new System.Text.Json.JsonSerializerOptions{WriteIndented=true});}catch(System.Text.Json.JsonException){return raw;}}
+    void ShowDetails(){
+        requestDetail.Clear();sqlDetail.Clear();responseDetail.Clear();
+        if(history.CurrentRow?.Tag is not string id)return;
+        var reqs=entries.Where(e=>e.Kind=="RECV"&&HeaderParts(e.Message).ElementAtOrDefault(3)==id).ToList();
+        if(reqs.Count!=1){requestDetail.Text="Request ID không duy nhất hoặc đã hết lịch sử; không ghép dữ liệu để tránh nhầm.";return;}
+        requestDetail.Text=JsonPart(reqs[0].Message);
+        sqlDetail.Text=string.Join(Environment.NewLine,entries.Where(e=>(e.Kind=="DATABASE"&&HeaderParts(e.Message).ElementAtOrDefault(1)==id)||(e.Kind=="ERROR"&&e.Message.StartsWith("ERROR DATABASE "+id+" ",StringComparison.Ordinal))).Select(e=>e.Message));
+        if(sqlDetail.TextLength==0)sqlDetail.Text="Chưa có sự kiện SQL cho yêu cầu này.";
+        var replies=entries.Where(e=>e.Kind=="SEND"&&HeaderParts(e.Message).ElementAtOrDefault(1)==id).ToList();
+        responseDetail.Text=replies.Count==1?JsonPart(replies[0].Message):replies.Count==0?"Chưa có phản hồi.":"Nhiều phản hồi cùng ID; không ghép dữ liệu.";
     }
     void Ui(Action a){if(IsDisposed||Disposing||!IsHandleCreated)return;try{if(InvokeRequired)BeginInvoke((Action)(()=>{if(!IsDisposed&&!Disposing)a();}));else a();}catch(InvalidOperationException){}}
     void Log(string s)=>Ui(()=>Record(s));
     void Record(string s)
     {
-        // Existing TCP events are metadata only; detailed payload logging is Task 3.
-        string kind=s.StartsWith("RECV ")?"RECV":s.StartsWith("SEND ")?"SEND":s.StartsWith("MySQL")?"DATABASE":s.Contains("error",StringComparison.OrdinalIgnoreCase)||s.StartsWith("Start failed")||s.StartsWith("Client ended")||s.StartsWith("Invalid request")?"ERROR":s.StartsWith("Connected ")||s.StartsWith("Disconnected ")?"CLIENT":"INFO";
-        if(kind=="RECV")received.Text=(++requestCount).ToString();if(kind=="SEND")sent.Text=(++responseCount).ToString();if(kind=="ERROR")errors.Text=(++errorCount).ToString();
+        // Network and database diagnostics are redacted before reaching the UI.
+        string kind=s.StartsWith("RECV ")?"RECV":s.StartsWith("SEND ")?"SEND":s.StartsWith("MySQL")||s.StartsWith("DATABASE ")?"DATABASE":s.StartsWith("WARNING ")?"WARNING":s.StartsWith("ERROR ")?"ERROR":s.Contains("error",StringComparison.OrdinalIgnoreCase)||s.StartsWith("Start failed")||s.StartsWith("Client ended")||s.StartsWith("Invalid request")?"ERROR":s.StartsWith("Connected ")||s.StartsWith("Disconnected ")||s.StartsWith("SESSION ")?"CLIENT":"INFO";
+        if(kind=="RECV")received.Text=(++requestCount).ToString();if(kind=="SEND")sent.Text=(++responseCount).ToString();if(kind=="ERROR"||kind=="WARNING")errors.Text=(++errorCount).ToString();
         var parts=s.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         if(parts.Length>=2&&Guid.TryParse(parts[1],out var id)){
             string key=id.ToString();
-            if(parts[0]=="Connected"&&!sessions.ContainsKey(key)){int row=clients.Rows.Add(key,parts.Length>=3?parts[2]:"—",DateTime.Now.ToString("HH:mm:ss"),"—");sessions[key]=clients.Rows[row];}
+            if(parts[0]=="Connected"&&!sessions.ContainsKey(key)){int row=clients.Rows.Add(key,parts.Length>=3?parts[2]:"—",DateTime.Now.ToString("HH:mm:ss"),"—","—","guest");sessions[key]=clients.Rows[row];}
             else if(parts[0]=="Disconnected"&&sessions.Remove(key,out var row))clients.Rows.Remove(row);
+            else if(parts[0]=="SESSION"&&parts.Length>=4&&sessions.TryGetValue(key,out var authenticated)){authenticated.Cells[4].Value=parts[2];authenticated.Cells[5].Value=parts[3];}
             else if(parts[0]=="RECV"&&parts.Length>=3&&sessions.TryGetValue(key,out var active))active.Cells[3].Value=parts[2];
         }
         // Bound in-memory history; persistent logging belongs to Task 4.
+        if(s.Length>6000)s=s[..6000]+" … [preview truncated]";
         var entry=(DateTime.Now,kind,s.Replace('\r',' ').Replace('\n',' '));entries.Add(entry);
-        if(entries.Count>3000){entries.RemoveRange(0,500);RefreshLog();}else if(Matches(entry))Append(entry);
+        if(entries.Count>3000){entries.RemoveRange(0,500);RefreshLog();}else {AppendToViews(entry);UpdateHistory(entry);if(logTabs.SelectedIndex==0)ShowDetails();}
     }
     bool Matches((DateTime Time,string Kind,string Message) e)=>(filter.SelectedIndex<=0||Equals(filter.SelectedItem,e.Kind))&&(string.IsNullOrWhiteSpace(search.Text)||e.Message.Contains(search.Text,StringComparison.OrdinalIgnoreCase)||e.Kind.Contains(search.Text,StringComparison.OrdinalIgnoreCase));
-    void Append((DateTime Time,string Kind,string Message) e){log.SelectionStart=log.TextLength;log.SelectionColor=e.Kind switch{"ERROR"=>Color.FromArgb(255,160,160),"RECV"=>Color.FromArgb(147,197,253),"SEND"=>Color.FromArgb(134,239,172),"DATABASE"=>Color.FromArgb(253,230,138),_=>Color.FromArgb(219,229,239)};var message=e.Message.StartsWith(e.Kind+" ",StringComparison.OrdinalIgnoreCase)?e.Message.Substring(e.Kind.Length+1):e.Message;log.AppendText($"[{e.Time:HH:mm:ss}]  {e.Kind,-9}  {message}{Environment.NewLine}");log.ScrollToCaret();}
-    void RefreshLog(){log.Clear();foreach(var e in entries)if(Matches(e))Append(e);}
+    void AppendToViews((DateTime Time,string Kind,string Message) e){
+        if(!Matches(e))return;
+        if(e.Kind=="DATABASE"||e.Message.StartsWith("ERROR DATABASE ",StringComparison.Ordinal))Append(sqlLog,e);
+        if(e.Kind is "ERROR" or "WARNING")Append(errorLog,e);
+        if(e.Kind is "INFO" or "CLIENT" or "RECV" or "SEND")Append(log,e);
+    }
+    void Append(RichTextBox target,(DateTime Time,string Kind,string Message) e){target.SelectionStart=target.TextLength;target.SelectionColor=e.Kind switch{"ERROR"=>Color.FromArgb(255,160,160),"WARNING"=>Color.FromArgb(253,186,116),"RECV"=>Color.FromArgb(147,197,253),"SEND"=>Color.FromArgb(134,239,172),"DATABASE"=>Color.FromArgb(253,230,138),_=>Color.FromArgb(219,229,239)};var message=e.Message.StartsWith(e.Kind+" ",StringComparison.OrdinalIgnoreCase)?e.Message.Substring(e.Kind.Length+1):e.Message;target.AppendText($"[{e.Time:HH:mm:ss}]  {e.Kind,-9}  {message}{Environment.NewLine}");target.ScrollToCaret();}
+    void UpdateHistory((DateTime Time,string Kind,string Message) e){
+        var parts=HeaderParts(e.Message);
+        if(e.Kind=="RECV"&&parts.Length>=4&&Matches(e)){int n=history.Rows.Add(e.Time.ToString("HH:mm:ss"),parts[2],parts[3],"Đang xử lý","—");history.Rows[n].Tag=parts[3];}
+        if(e.Kind=="SEND"&&parts.Length>=5){var rows=history.Rows.Cast<DataGridViewRow>().Where(r=>Equals(r.Tag,parts[1])).ToList();if(rows.Count==1){rows[0].Cells[3].Value=parts[2]=="True"?"Thành công":"Từ chối";rows[0].Cells[4].Value=parts[3]+" ms";}else foreach(var row in rows)row.Cells[3].Value="Trùng ID";}
+    }
+    void RefreshLog(){
+        rebuilding=true;try{log.Clear();sqlLog.Clear();errorLog.Clear();history.Rows.Clear();foreach(var e in entries){AppendToViews(e);UpdateHistory(e);}}finally{rebuilding=false;}ShowDetails();
+    }
     void SetState(bool running,bool working){busy=working;start.Enabled=!running&&!working;stop.Enabled=running&&!working;start.BackColor=start.Enabled?Teal:Color.FromArgb(226,232,240);stop.BackColor=stop.Enabled?Red:Color.FromArgb(226,232,240);foreach(var c in new Control[]{ip,port,host,dbPort,user,password})c.Enabled=!running&&!working;status.Text=working?"PROCESSING…":running?"ONLINE":"OFFLINE";status.ForeColor=running?Color.FromArgb(134,239,172):Color.FromArgb(255,190,190);}
     async Task StartAsync()
     {
@@ -117,7 +175,7 @@ public sealed class ServerForm : Form
         int run=++generation;
         try{
             var cs=new MySqlConnectionStringBuilder{Server=host.Text.Trim(),Port=(uint)dbPort.Value,UserID=user.Text.Trim(),Password=password.Text,Database="rentmtb",ConnectionTimeout=5};
-            var db=new DbHelper(cs.ConnectionString);int n=await db.TestAsync();Log($"MySQL OK; categories={n}");dbStatus.Text="MySQL: kết nối thành công";dbStatus.ForeColor=Teal;
+            var db=new DbHelper(cs.ConnectionString);using var dbAudit=RentMTB.Server.Monitoring.DbAudit.Begin(Log,"startup");int n=await db.TestAsync();Log($"MySQL OK; categories={n}");dbStatus.Text="MySQL: kết nối thành công";dbStatus.ForeColor=Teal;
             server=new TcpServer(new RequestDispatcher(db),s=>Ui(()=>{if(run==generation)Record(s);}),count=>Ui(()=>{if(run==generation)online.Text=count.ToString();}));
             server.Start(address,(int)port.Value);started=DateTime.Now;SetState(true,false);
         }catch(Exception ex){if(server!=null){try{await server.DisposeAsync();}catch(Exception cleanup){Log("Cleanup error: "+cleanup.GetType().Name);}}server=null;started=null;generation++;sessions.Clear();clients.Rows.Clear();online.Text="0";dbStatus.Text="MySQL / TCP: kiểm tra cấu hình";dbStatus.ForeColor=Red;Log("Start failed: "+ex.GetType().Name);SetState(false,false);MessageBox.Show("Kiểm tra MySQL, mật khẩu, IP và TCP port.","Không thể khởi động",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
