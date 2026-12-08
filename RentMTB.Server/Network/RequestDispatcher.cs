@@ -14,6 +14,7 @@ public sealed class RequestDispatcher(DbHelper db) {
   if(AccountHandler.Actions.Contains(req.Action))return await accounts.HandleAsync(req,session,ct);
   if(VehicleHandler.Actions.Contains(req.Action))return await vehicles.HandleAsync(req,session,ct);
   if(BookingHandler.Actions.Contains(req.Action))return await bookings.HandleAsync(req,session,ct);
+  if(HandoverHandler.Actions.Contains(req.Action))return await handovers.HandleAsync(req,session,ct);
   // Future handlers: use session.UserId, Role, ShopId; verify shop ownership and state.
   return PacketHelper.Reply(req,false,"ACTION_NOT_IMPLEMENTED");
  }
