@@ -10,9 +10,9 @@ public sealed class MainForm : Form {
   BackColor=UiTheme.Canvas; ForeColor=UiTheme.Ink; Font=new Font("Segoe UI",10F);
   string roleName=role switch {"customer"=>"Khách hàng","shop_owner"=>"Chủ cửa hàng","receptionist"=>"Lễ tân","technician"=>"Kỹ thuật viên","admin"=>"Quản trị viên",_=>role??""};
   var shell=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=new Padding(0),Padding=new Padding(0)};
-  shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,235));shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));Controls.Add(shell);
+  shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,250));shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));Controls.Add(shell);
   var sidebar=new FlowLayoutPanel{Dock=DockStyle.Fill,BackColor=UiTheme.Navy,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(18),Margin=new Padding(0)};shell.Controls.Add(sidebar,0,0);
-  sidebar.Controls.Add(new Label{Text="RentMTB",ForeColor=Color.White,Font=new Font("Segoe UI",25,FontStyle.Bold),AutoSize=true});
+  sidebar.Controls.Add(new Label{Text="RentMTB",ForeColor=Color.White,Font=new Font("Segoe UI",19,FontStyle.Bold),AutoSize=false,Width=210,Height=44,UseMnemonic=false});
   sidebar.Controls.Add(new Label{Text="ĐÀ NẴNG  /  MOTOR RENTAL",ForeColor=Color.FromArgb(161,184,205),AutoSize=true,Margin=new Padding(3,0,0,28)});
   var content=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(28),Margin=new Padding(0)};content.RowStyles.Add(new RowStyle(SizeType.Absolute,116));content.RowStyles.Add(new RowStyle(SizeType.Absolute,54));content.RowStyles.Add(new RowStyle(SizeType.Percent,100));shell.Controls.Add(content,1,0);
   var hero=new Panel{Dock=DockStyle.Fill,BackColor=UiTheme.Accent,Padding=new Padding(20),Margin=new Padding(0,0,0,12)};
@@ -68,8 +68,8 @@ public sealed class MainForm : Form {
    Edit("Cập nhật cứu hộ","UPDATE_RESCUE",[new("rescueId","ID cứu hộ","id"),new("status","Trạng thái",Options:["accepted","en_route","arrived","done"]),new("note","Ghi chú")]);
   }
   if(role=="customer") Edit("Gửi yêu cầu cứu hộ","CREATE_RESCUE",[new("bookingId","ID đơn đang thuê","id"),new("problem","Loại sự cố"),new("address","Địa chỉ"),new("description","Mô tả")]);
-  void Filter(string group){heading.Text=group=="Tất cả"?"Tổng quan chức năng":group;panel.SuspendLayout();foreach(var e in entries)e.Button.Visible=group=="Tất cả"||e.Group==group;panel.ResumeLayout();}
-  foreach(var group in new[]{"Tất cả"}.Concat(entries.Select(e=>e.Group).Distinct())){var nav=new Button{Text=group,Width=193,Height=46,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(10,0,0,0),Margin=new Padding(0,0,0,7)};UiTheme.ButtonStyle(nav,true);nav.BackColor=Color.FromArgb(35,57,80);sidebar.Controls.Add(nav);nav.Click+=(_,_)=>Filter(group);}
-  var logout=new Button{Text="Đăng xuất",Width=193,Height=44,Margin=new Padding(0,30,0,0)};UiTheme.ButtonStyle(logout,true);sidebar.Controls.Add(logout);logout.Click+=(_,_)=>Close();
+  void Filter(string group){heading.UseMnemonic=false;heading.Text=group=="Tất cả"?"Tổng quan chức năng":group;panel.SuspendLayout();foreach(var e in entries)e.Button.Visible=group=="Tất cả"||e.Group==group;panel.ResumeLayout();}
+  foreach(var group in new[]{"Tất cả"}.Concat(entries.Select(e=>e.Group).Distinct())){var nav=new Button{Text=group,UseMnemonic=false,Width=210,Height=52,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(8,0,4,0),Margin=new Padding(0,0,0,7)};UiTheme.ButtonStyle(nav,true);nav.BackColor=Color.FromArgb(35,57,80);sidebar.Controls.Add(nav);nav.Click+=(_,_)=>Filter(group);}
+  var logout=new Button{Text="Đăng xuất",Width=210,Height=44,Margin=new Padding(0,30,0,0)};UiTheme.ButtonStyle(logout,true);sidebar.Controls.Add(logout);logout.Click+=(_,_)=>Close();
  }
 }
