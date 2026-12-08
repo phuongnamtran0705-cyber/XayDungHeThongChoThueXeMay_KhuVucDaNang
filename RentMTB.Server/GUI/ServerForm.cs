@@ -4,6 +4,8 @@ using System.Windows.Forms;
 using MySqlConnector;
 using RentMTB.Server.DAL;
 using RentMTB.Server.Network;
+using RentMTB.Server.Monitoring;
+using System.IO;
 
 namespace RentMTB.Server.GUI;
 
@@ -22,6 +24,7 @@ public sealed class ServerForm : Form
     readonly DataGridView history=new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false};
     readonly TabControl logTabs=new(){Dock=DockStyle.Fill,SizeMode=TabSizeMode.Fixed,ItemSize=new Size(180,34),DrawMode=TabDrawMode.OwnerDrawFixed};
     bool rebuilding;
+    readonly Label storageStatus=new(){AutoSize=true,ForeColor=Muted,Text="Lưu nhật ký: đang kiểm tra"};
     static RichTextBox NewLog()=>new(){Dock=DockStyle.Fill,ReadOnly=true,WordWrap=true,BackColor=Navy,ForeColor=Color.White,BorderStyle=BorderStyle.None,Font=new Font("Consolas",10)};
     readonly ComboBox filter=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=135};
     readonly TextBox search=new(){Width=230,PlaceholderText="Tìm trong nhật ký..."};
@@ -61,6 +64,7 @@ public sealed class ServerForm : Form
         start.Click+=async(_,_)=>await StartAsync(); stop.Click+=async(_,_)=>await StopAsync();
         timer.Tick+=(_,_)=>uptime.Text="Uptime  "+(started.HasValue?(DateTime.Now-started.Value).ToString(@"d\.hh\:mm\:ss"):"00:00:00"); timer.Start();
         FormClosing+=OnClosing; FormClosed+=(_,_)=>timer.Dispose(); SetState(false,false);
+        LoadAuditHistory();
     }
     static Label LabelOf(string text,int size,Color color,bool bold=false){var l=new Label(); StyleLabel(l,text,size,color,bold);return l;}
     static void StyleLabel(Label l,string text,int size,Color color,bool bold=false){l.Text=text;l.Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular);l.ForeColor=color;l.Dock=DockStyle.Fill;l.TextAlign=ContentAlignment.MiddleLeft;l.AutoEllipsis=true;}
@@ -92,12 +96,15 @@ public sealed class ServerForm : Form
     {
         var p=Page("03  LOG & ERROR");
         var body=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1};
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute,42));body.RowStyles.Add(new RowStyle(SizeType.Absolute,44));body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute,42));body.RowStyles.Add(new RowStyle(SizeType.Absolute,84));body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         body.Controls.Add(LabelOf("Trung tâm giám sát  /  Audit center",16,Ink,true),0,0);
-        var tools=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};
+        var tools=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,AutoScroll=true};
         filter.Items.AddRange(new object[]{"ALL","INFO","CLIENT","RECV","SEND","DATABASE","WARNING","ERROR"});filter.SelectedIndex=0;
         tools.Controls.Add(filter);tools.Controls.Add(search);var clear=new Button();ButtonStyle(clear,"Xóa hiển thị",Muted);clear.Height=30;
-        clear.Click+=(_,_)=>{entries.Clear();RefreshLog();};tools.Controls.Add(clear);body.Controls.Add(tools,0,1);
+        clear.Click+=(_,_)=>{entries.Clear();RefreshLog();};tools.Controls.Add(clear);
+        var export=new Button();ButtonStyle(export,"Xuất nhật ký",Teal);export.Height=30;export.Width=130;export.Click+=(_,_)=>ExportAudit();tools.Controls.Add(export);
+        var reload=new Button();ButtonStyle(reload,"Tải lịch sử",Muted);reload.Height=30;reload.Width=120;reload.Click+=(_,_)=>LoadAuditHistory();tools.Controls.Add(reload);
+        tools.Controls.Add(storageStatus);body.Controls.Add(tools,0,1);
         var activity=Page("LỊCH SỬ THAO TÁC");var sql=Page("NHẬT KÝ SQL");var error=Page("CẢNH BÁO / LỖI");
         logTabs.DrawItem+=(_,e)=>{bool active=e.Index==logTabs.SelectedIndex;using var brush=new SolidBrush(active?Teal:Color.White);e.Graphics.FillRectangle(brush,e.Bounds);TextRenderer.DrawText(e.Graphics,logTabs.TabPages[e.Index].Text,Font,e.Bounds,active?Color.White:Ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);};
         var layout=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,SplitterWidth=6,BackColor=Bg};
@@ -145,10 +152,46 @@ public sealed class ServerForm : Form
             else if(parts[0]=="SESSION"&&parts.Length>=4&&sessions.TryGetValue(key,out var authenticated)){authenticated.Cells[4].Value=parts[2];authenticated.Cells[5].Value=parts[3];}
             else if(parts[0]=="RECV"&&parts.Length>=3&&sessions.TryGetValue(key,out var active))active.Cells[3].Value=parts[2];
         }
-        // Bound in-memory history; persistent logging belongs to Task 4.
+        // Persist the already-redacted entry before updating the bounded display.
         if(s.Length>6000)s=s[..6000]+" … [preview truncated]";
         var entry=(DateTime.Now,kind,s.Replace('\r',' ').Replace('\n',' '));entries.Add(entry);
+        try{AuditStore.Append(new AuditEntry(entry.Item1,entry.Item2,entry.Item3));storageStatus.Text="Lưu nhật ký: OK";storageStatus.ForeColor=Teal;}catch(Exception){storageStatus.Text="Lỗi lưu nhật ký – kiểm tra ổ đĩa / quyền ghi";storageStatus.ForeColor=Red;}
         if(entries.Count>3000){entries.RemoveRange(0,500);RefreshLog();}else {AppendToViews(entry);UpdateHistory(entry);if(logTabs.SelectedIndex==0)ShowDetails();}
+    }
+    void LoadAuditHistory()
+    {
+        try{
+            var rows=AuditStore.Read(DateTime.MinValue,DateTime.MaxValue,3000);
+            entries.Clear();entries.AddRange(rows.Select(e=>(e.Time,e.Kind,e.Message)));RefreshLog();
+            storageStatus.Text=$"Lịch sử: {rows.Count} sự kiện gần nhất";storageStatus.ForeColor=Teal;
+        }catch(Exception){storageStatus.Text="Không đọc được lịch sử";storageStatus.ForeColor=Red;}
+    }
+    void ExportAudit()
+    {
+        using var dialog=new Form{Text="Xuất nhật ký RentMTB",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(470,290),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,Font=Font};
+        var panel=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=6};
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,130));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        for(int i=0;i<6;i++)panel.RowStyles.Add(new RowStyle(SizeType.Percent,100f/6));
+        var from=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today.AddDays(-7),Dock=DockStyle.Fill};
+        var to=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today,Dock=DockStyle.Fill};
+        var kind=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};kind.Items.AddRange(new object[]{"ALL","ACTIVITY","DATABASE","ERROR","INFO","CLIENT","RECV","SEND","WARNING"});kind.SelectedIndex=0;
+        var keyword=new TextBox{Text=search.Text,Dock=DockStyle.Fill};
+        var source=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};source.Items.AddRange(new object[]{"Lịch sử đã lưu","Bộ nhớ hiện tại"});source.SelectedIndex=0;
+        void Field(string title,Control control,int row){panel.Controls.Add(LabelOf(title,10,Ink),0,row);panel.Controls.Add(control,1,row);}
+        Field("Từ ngày",from,0);Field("Đến ngày",to,1);Field("Loại nhật ký",kind,2);Field("Từ khóa",keyword,3);Field("Nguồn",source,4);
+        var ok=new Button{Text="Chọn file xuất",DialogResult=DialogResult.OK,Dock=DockStyle.Fill};panel.Controls.Add(ok,1,5);dialog.AcceptButton=ok;dialog.Controls.Add(panel);
+        if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+        if(from.Value.Date>to.Value.Date){MessageBox.Show("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");return;}
+        try{
+            var begin=from.Value.Date;var end=to.Value.Date.AddDays(1).AddTicks(-1);
+            var rows=source.SelectedIndex==0?AuditStore.Read(begin,end):entries.Select(e=>new AuditEntry(e.Time,e.Kind,e.Message)).ToList();
+            string selected=kind.SelectedItem?.ToString()??"ALL";
+            rows=rows.Where(e=>e.Time>=begin&&e.Time<=end&&(selected=="ALL"||selected==e.Kind||(selected=="ACTIVITY"&&(e.Kind is "INFO" or "CLIENT" or "RECV" or "SEND"))||(selected=="DATABASE"&&e.Message.StartsWith("ERROR DATABASE ",StringComparison.Ordinal))||(selected=="ERROR"&&e.Kind=="WARNING"))&&(string.IsNullOrWhiteSpace(keyword.Text)||e.Message.Contains(keyword.Text,StringComparison.OrdinalIgnoreCase)||e.Kind.Contains(keyword.Text,StringComparison.OrdinalIgnoreCase))).ToList();
+            if(rows.Count==0){MessageBox.Show("Không có nhật ký phù hợp bộ lọc.");return;}
+            using var save=new SaveFileDialog{Filter="Text (*.txt)|*.txt|Log (*.log)|*.log|JSON (*.json)|*.json",FileName="RentMTB-audit-"+DateTime.Now.ToString("yyyyMMdd-HHmmss"),DefaultExt="txt",AddExtension=true,OverwritePrompt=true};
+            if(save.ShowDialog(this)!=DialogResult.OK)return;
+            AuditStore.Export(save.FileName,rows);MessageBox.Show($"Đã xuất {rows.Count} sự kiện.\n{save.FileName}","Xuất nhật ký",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }catch(Exception ex){MessageBox.Show("Không thể xuất nhật ký: "+ex.GetType().Name,"Xuất nhật ký",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
     bool Matches((DateTime Time,string Kind,string Message) e)=>(filter.SelectedIndex<=0||Equals(filter.SelectedItem,e.Kind))&&(string.IsNullOrWhiteSpace(search.Text)||e.Message.Contains(search.Text,StringComparison.OrdinalIgnoreCase)||e.Kind.Contains(search.Text,StringComparison.OrdinalIgnoreCase));
     void AppendToViews((DateTime Time,string Kind,string Message) e){
